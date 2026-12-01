@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.json">
 <title>ميعادك — تذكير المواعيد للعيادات والورش</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
@@ -78,6 +80,17 @@ h3.sec{font-size:16px;margin-bottom:4px}
 .modal .mrow{display:flex;gap:8px;margin-top:14px}
 .modal .mrow button{flex:1;padding:12px}
 .foot{margin-top:34px;text-align:center;color:#5b6b8c;font-size:12px;line-height:2}
+.searchrow{margin-top:10px}
+.b-edit{background:transparent;border:1px solid #1e40af;color:#93c5fd}
+.b-print{background:transparent;border:1px solid var(--line);color:var(--mut)}
+@media print{
+  body{background:#fff;color:#000}
+  .demo-bar,.top button,.filters,.acts,#appView>.grid>.card:first-child,.foot,#modal,#setModal,.searchrow,.stats{display:none!important}
+  #appView .grid{display:block}
+  .card,.appt{background:#fff;border-color:#ccc;color:#000}
+  .svc,.when,.biz,.stat span{color:#333!important}
+  .top h2{color:#000}
+}
 </style>
 </head>
 <body>
@@ -136,6 +149,8 @@ h3.sec{font-size:16px;margin-bottom:4px}
     <div class="stat rem"><b id="stRem">0</b><span>اتجهّز تذكيرها</span></div>
   </div>
 
+  <div id="backupSlot"></div>
+
   <div class="grid">
     <div class="card">
       <h3 class="sec">موعد جديد</h3>
@@ -151,12 +166,16 @@ h3.sec{font-size:16px;margin-bottom:4px}
       </div>
       <label>ملاحظات (اختياري)</label>
       <input id="aNote" placeholder="مثال: بيفضل يتأخر ١٠ دقايق">
-      <button class="btn-main" onclick="addAppt()">إضافة الموعد</button>
+      <button class="btn-main" id="addBtn" onclick="addAppt()">إضافة الموعد</button>
       <div class="err" id="addErr"></div>
     </div>
 
     <div class="card">
       <h3 class="sec">المواعيد</h3>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+        <input id="q" class="searchrow" style="margin:0;flex:1" placeholder="دوّر بالاسم أو الرقم أو الخدمة..." oninput="render()">
+        <button class="b-print" style="white-space:nowrap;padding:10px 12px;font-size:12px" onclick="printToday()">🖨 طباعة النهاردة</button>
+      </div>
       <div class="filters" id="filters">
         <button data-f="all" class="on">الكل</button>
         <button data-f="today">النهاردة</button>
@@ -196,6 +215,14 @@ h3.sec{font-size:16px;margin-bottom:4px}
     <label>قالب رسالة التذكير</label>
     <textarea id="setTpl" style="min-height:150px"></textarea>
     <div style="font-size:12px;color:var(--mut);margin-top:6px">المتغيرات: {الاسم} {الخدمة} {اليوم} {التاريخ} {الساعة} {النشاط}</div>
+    <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
+    <h3 style="margin-bottom:6px">النسخة الاحتياطية</h3>
+    <div style="font-size:12px;color:var(--mut);margin-bottom:8px">بياناتك على الجهاز ده بس. نزّل نسخة كل فترة واحتفظ بيها.</div>
+    <div class="mrow" style="margin-top:0">
+      <button class="b-wa" onclick="exportBackup()">⬇ تنزيل نسخة احتياطية</button>
+      <button class="btn-ghost" onclick="document.getElementById('impFile').click()">⬆ استرجاع نسخة</button>
+      <input type="file" id="impFile" accept="application/json" class="hidden">
+    </div>
     <div class="mrow">
       <button class="btn-main" style="margin-top:0" onclick="saveSettings()">حفظ</button>
       <button class="btn-ghost" onclick="document.getElementById('setModal').classList.add('hidden')">قفل</button>
@@ -211,15 +238,18 @@ const LS = {
   settings: e => 'meeadak_settings_' + e
 };
 const DEFAULT_TPL = 'أهلاً {الاسم} 👋\nمعاك {النشاط}.\nبنفتكرك بميعادك: {الخدمة} يوم {اليوم} {التاريخ} الساعة {الساعة}.\nلو الميعاد مش مناسب رد علينا ونظبطهولك. 🌹';
-let me = null, filter = 'all', currentId = null;
+let me = null, filter = 'all', currentId = null, editId = null;
+function warn(t){let b=document.getElementById('warnbar');if(!b){b=document.createElement('div');b.id='warnbar';b.setAttribute('role','alert');b.style.cssText='position:fixed;bottom:12px;inset-inline:12px;background:#3b1212;color:#ffd6d6;border:1px solid #ff6b6b;border-radius:12px;padding:10px 14px;z-index:99;font-size:14px';document.body.appendChild(b)}b.textContent=t;clearTimeout(b._t);b._t=setTimeout(()=>b.remove(),7000)}
+window.addEventListener('error',e=>warn('حصل خطأ غير متوقع: '+(e.message||'')));window.addEventListener('unhandledrejection',e=>warn('حصل خطأ غير متوقع'));
+function safeSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){warn('مساحة التخزين على الجهاز خلصت — نزّل نسخة احتياطية وامسح مواعيد قديمة.');return false}}
 
 const $ = id => document.getElementById(id);
 const getUsers = () => JSON.parse(localStorage.getItem(LS.users) || '{}');
-const setUsers = u => localStorage.setItem(LS.users, JSON.stringify(u));
+const setUsers = u => safeSet(LS.users, JSON.stringify(u));
 const getAppts = () => JSON.parse(localStorage.getItem(LS.appts(me)) || '[]');
-const setAppts = a => localStorage.setItem(LS.appts(me), JSON.stringify(a));
+const setAppts = a => safeSet(LS.appts(me), JSON.stringify(a));
 const getSettings = () => JSON.parse(localStorage.getItem(LS.settings(me)) || 'null');
-const setSettings = s => localStorage.setItem(LS.settings(me), JSON.stringify(s));
+const setSettings = s => safeSet(LS.settings(me), JSON.stringify(s));
 
 /* ---------- auth ---------- */
 function switchTab(t){
@@ -282,11 +312,30 @@ function addAppt(){
   if(!svc) return err('اكتب الخدمة');
   if(!date || !time) return err('حدد التاريخ والساعة');
   const a = getAppts();
-  a.push({id: Date.now().toString(36), name, phone, svc, date, time, note, status:'up', reminded:false, createdAt: Date.now()});
+  const clash = a.find(x => x.id !== editId && x.date === date && x.time === time && x.status === 'up');
+  if(clash && !confirm('فيه موعد تاني (' + clash.name + ') في نفس المعاد. تحفظ برضه؟')) return;
+  if(editId){
+    const i = a.findIndex(x => x.id === editId);
+    if(i >= 0) a[i] = {...a[i], name, phone, svc, date, time, note};
+    editId = null;
+    $('addBtn').textContent = 'إضافة الموعد';
+  } else {
+    a.push({id: Date.now().toString(36), name, phone, svc, date, time, note, status:'up', reminded:false, createdAt: Date.now()});
+  }
   setAppts(a);
   ['aName','aPhone','aSvc','aNote'].forEach(i => $(i).value = '');
   $('addErr').textContent = '';
   render();
+}
+function editAppt(id){
+  const a = getAppts().find(x => x.id === id);
+  if(!a) return;
+  $('aName').value = a.name; $('aPhone').value = a.phone; $('aSvc').value = a.svc;
+  $('aDate').value = a.date; $('aTime').value = a.time; $('aNote').value = a.note || '';
+  editId = id;
+  $('addBtn').textContent = 'حفظ التعديل';
+  $('aName').focus();
+  window.scrollTo({top:0, behavior:'smooth'});
 }
 function setStatus(id, st){
   const a = getAppts().map(x => x.id === id ? {...x, status: st} : x);
@@ -345,6 +394,7 @@ function saveSettings(){
 
 /* ---------- render ---------- */
 function render(){
+  renderBackupNote();
   const all = getAppts().sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
   const today = todayStr();
   $('stToday').textContent = all.filter(a => a.date === today && a.status === 'up').length;
@@ -356,6 +406,9 @@ function render(){
     if(filter === 'past') return a.date < today || a.status !== 'up';
     return true;
   });
+  const q = ($('q').value || '').trim();
+  const qd = q.replace(/\D/g,'');
+  if(q) list = list.filter(a => a.name.includes(q) || (qd.length >= 3 && a.phone.includes(qd)) || a.svc.includes(q));
   if(!list.length){ $('list').innerHTML = '<div class="empty">مفيش مواعيد هنا — ضيف أول موعد من الفورم 👈</div>'; return; }
   $('list').innerHTML = list.map(a => {
     const f = fmtDate(a.date, a.time);
@@ -372,6 +425,7 @@ function render(){
         ${a.status === 'up' ? `<button class="b-wa" onclick="openReminder('${a.id}')">تجهيز تذكير واتساب</button>
         <button class="b-done" onclick="setStatus('${a.id}','done')">تم</button>
         <button class="b-cancel" onclick="setStatus('${a.id}','cancel')">إلغاء</button>` : ''}
+        <button class="b-edit" onclick="editAppt('${a.id}')">تعديل</button>
         <button class="b-del" onclick="delAppt('${a.id}')">مسح</button>
       </div>
     </div>`;
@@ -387,6 +441,58 @@ $('filters').addEventListener('click', e => {
   }
 });
 ['modal','setModal'].forEach(id => $(id).addEventListener('click', e => { if(e.target.id === id) $(id).classList.add('hidden'); }));
+
+/* ---------- backup ---------- */
+function backupDays(){
+  const t = localStorage.getItem('meeadak_lastBackup_' + me);
+  if(!t) return null;
+  return Math.floor((Date.now() - Number(t)) / 86400000);
+}
+function renderBackupNote(){
+  const slot = $('backupSlot');
+  if(!slot) return;
+  const n = getAppts().length;
+  if(!n){ slot.innerHTML = ''; return; }
+  const d = backupDays();
+  if(d !== null && d < 7){ slot.innerHTML = ''; return; }
+  slot.innerHTML = `<div class="card" style="border-color:#6b5510;background:#241b07;margin-bottom:16px"><b>خد نسخة احتياطية</b><div style="font-size:13px;color:#fcd34d;margin-top:4px">${d===null?'لسه ماخدتش نسخة احتياطية.':'آخر نسخة من '+d+' يوم.'} بياناتك على الجهاز ده بس — نزّل نسخة من الإعدادات.</div></div>`;
+}
+function exportBackup(){
+  const data = {app:'meeadak', version:2, exportedAt:new Date().toISOString(), email:me, appts:getAppts(), settings:getSettings()};
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'meeadak-backup-' + todayStr() + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  localStorage.setItem('meeadak_lastBackup_' + me, Date.now());
+  renderBackupNote();
+}
+function importBackup(file){
+  const r = new FileReader();
+  r.onload = () => {
+    try{
+      const d = JSON.parse(r.result);
+      if(d.app !== 'meeadak' || !Array.isArray(d.appts)) throw new Error('bad');
+      setAppts(d.appts);
+      if(d.settings) setSettings(d.settings);
+      $('setModal').classList.add('hidden');
+      render();
+      warn('اترجعت النسخة بنجاح (' + d.appts.length + ' موعد)');
+    }catch(e){ warn('الملف ده مش نسخة ميعادك صحيحة'); }
+  };
+  r.readAsText(file);
+}
+function printToday(){
+  filter = 'today';
+  document.querySelectorAll('#filters button').forEach(b => b.classList.toggle('on', b.dataset.f === 'today'));
+  $('q').value = '';
+  render();
+  setTimeout(() => window.print(), 100);
+}
+
+if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+document.getElementById('impFile').addEventListener('change', e => { if(e.target.files[0]) importBackup(e.target.files[0]); e.target.value=''; });
 
 const sess = localStorage.getItem(LS.session);
 if(sess && getUsers()[sess]) enterApp(sess);
